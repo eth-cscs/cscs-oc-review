@@ -96,19 +96,18 @@ def _tag_commit(api, base, tag):
 
 
 def _ancestor(api, base, older, newer):
-    """Require equal commits or forward ancestry; reject downgrades and divergence."""
+    """Require the release commit to equal or precede the default-branch head."""
     if older != newer:
         comparison = api(f"{base}/compare/{older}...{newer}")
         if comparison.get("status") not in {"ahead", "identical"}:
-            raise ValueError("release ancestry conflict; refusing a caller downgrade or divergent source")
+            raise ValueError("release ancestry conflict; release must be an ancestor of the default branch")
 
 
 def _caller_revision(content):
-    """Validate the canonical generic caller without regenerating the installed bytes.
+    """Validate the release asset against the shared generator and return its SHA.
 
-    Compare parsed structure with the shared generator to avoid a second caller
-    schema. Comments and formatting survive; custom jobs, inputs, permissions,
-    or secrets require manual resolution instead of being silently overwritten.
+    Compare parsed structure while preserving downloaded bytes for installation.
+    Release assets cannot contain custom jobs, inputs, permissions, or secrets.
     """
     if not isinstance(content, bytes) or len(content) > MAX_CALLER_BYTES:
         raise ValueError("release caller must be bounded UTF-8 YAML bytes")
@@ -185,8 +184,8 @@ def prepare(repository, release_id, *, api, download):
     """Return a created/open/merged/closed maintenance PR result for one release.
 
     Require a published upstream stable release, matching source versions, forward
-    ancestry, and a canonical generic caller. Resolve all conflicts before creating a
-    branch. Failures can leave an orphan branch, which a rerun checks before reuse.
+    ancestry, and a canonical release asset. Failures can leave an orphan branch,
+    which a rerun checks before reuse.
     """
     if repository != contract.REPOSITORY:
         raise ValueError("post-release preparation requires upstream")
@@ -230,9 +229,8 @@ def prepare(repository, release_id, *, api, download):
     caller = download(tag)
     if _caller_revision(caller) != released:
         raise ValueError("release caller does not pin the released commit")
+    # The installed caller is bot-managed; compare bytes without validating its format or pin.
     existing = _file(api, base, contract.CALLER_PATH, head, optional=True)
-    if existing is not None:
-        _ancestor(api, base, _caller_revision(existing), released)
     updates = {"VERSION": (next_version + "\n").encode("utf-8")}
     if caller != existing:
         updates[contract.CALLER_PATH] = caller
@@ -255,6 +253,7 @@ def prepare(repository, release_id, *, api, download):
             f"- Pin the reviewer to `{released}` with default consumer configuration discovery.\n"
             f"- Advance `VERSION` from `{version}` to `{next_version}` for the next development cycle.\n\n"
             "Consumer configuration, including `allow-web`, is maintained separately and is unchanged.\n"
+            "Manual caller edits are overwritten; keep customization in the consumer configuration.\n"
             "The caller forwards only `CSCS_INFERENCE_KEY`, not the maintenance App credentials.\n"
             "Review CI and merge normally; this PR does not change the published release.\n"
         ),

@@ -73,6 +73,7 @@ It loads trusted helpers from the current default branch and performs no inferen
 - `.github/workflows/cscs-review.yml`: install the published `cscs-review.yml` asset unchanged, pinning its released full SHA and using default consumer configuration discovery.
 
 An already identical caller needs no new commit entry.
+The caller is bot-managed; maintenance PRs overwrite manual edits with the release asset.
 The repository's own consumer configuration, including `allow-web`, is maintained separately by maintainers and is never edited by the bot.
 Subscriber installation and upgrades remain manual; see the [consumer guide](../README.md#consumer-setup).
 A maintainer reviews and merges the maintenance PR after normal CI.
@@ -82,16 +83,9 @@ The workflow uses variable `POST_RELEASE_APP_CLIENT_ID` and secret `POST_RELEASE
 The token is revoked after the job, and the App bot creates the maintenance commit and PR.
 App credentials are never forwarded to review jobs or inference.
 
-### One-time generic caller cutover
-
-Before the first new-style release, a maintainer must replace the installed caller with the new generic caller generated from a new source SHA that is already public.
-That SHA must contain the `config-path` workflow API; the old published release cannot accept the new input.
-Merge the caller and separately maintained consumer YAML configuration before publishing the first release using this API.
-Post-release validation accepts only the canonical generic caller with default configuration discovery; it has no legacy validator fallback.
-
 ### Validation and reruns
 
-Preparation rejects tag/source-version mismatches, released commits outside default-branch ancestry, caller downgrades, and missing or invalid assets.
+Preparation rejects tag/source-version mismatches, released commits outside default-branch ancestry, and missing or invalid assets.
 A new PR requires the current default-branch `VERSION` to equal the released version.
 The asset must match the released SHA and canonical generic caller with default configuration discovery; it is validated as data and never executed.
 Authenticated GitHub requests reject redirects; public release downloads carry no credentials and accept HTTPS redirects only.
@@ -99,5 +93,5 @@ Authenticated GitHub requests reject redirects; public release downloads carry n
 Reruns find PR history by the deterministic branch even after branch deletion.
 An existing open PR is reused without overwriting contents, a merged PR is a no-op, and a closed unmerged PR is reported without reopening it.
 An orphan branch is recoverable only when it has one commit based on the current default-branch head and changes that match the planned caller/version update.
-Conflicting contents or incompatible default-branch state stop preparation instead of being overwritten.
+Conflicting orphan-branch contents or incompatible default-branch state stop preparation.
 Resolve the reported conflict or setup issue, then rerun the failed workflow.

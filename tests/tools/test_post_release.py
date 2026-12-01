@@ -30,6 +30,9 @@ MALFORMED_CALLERS = (
     b"", b"not: [valid yaml", b"{}\n", b"\xff\xfe",
     caller_bytes().replace(b"eth-cscs/cscs-oc-review/", b"contributor/fork/"),
     caller_bytes().replace(b"    uses:", b"    with:\n      unexpected: true\n    uses:"),
+    caller_bytes(OLDER_SHA, "1.2.2").replace(
+        b"    secrets:\n", b"    with:\n      allow-web: true\n    secrets:\n",
+    ),
     caller_bytes(config_path="custom.yml"),
     caller_bytes().replace(b"    secrets:\n", b"    secrets:\n      OTHER: ${{ secrets.OTHER }}\n"),
 )
@@ -392,15 +395,6 @@ def test_download_failure_never_regenerates_a_caller_or_creates_git_objects(erro
     assert not api.writes
 
 
-@pytest.mark.parametrize("revision", [OLDER_SHA, RELEASE_SHA])
-def test_canonical_existing_caller_can_advance_or_keep_its_release_pin(revision):
-    """Allow canonical installed callers to advance or retain their release pin."""
-    api = GitHub()
-    api.set_file(DEFAULT_SHA, CALLER_PATH, caller_bytes(revision))
-    assert_result(prepare(api), api, "created")
-    assert api.files(api.refs["heads/" + api.branch])[CALLER_PATH] == api.asset
-
-
 @pytest.mark.parametrize("release_id", [0, -1, "not-an-id", True])
 def test_malformed_release_id_is_rejected_before_any_write(release_id):
     """Reject nonpositive and noninteger release IDs before any remote mutation."""
@@ -410,26 +404,28 @@ def test_malformed_release_id_is_rejected_before_any_write(release_id):
     assert not api.writes
 
 
-def test_newer_installed_caller_cannot_be_downgraded():
-    """Prevent a published older caller from downgrading a newer installed source."""
+def test_release_asset_replaces_a_newer_installed_caller():
+    """Use the selected release asset even if the installed caller pins a newer source."""
     api = GitHub()
     api.add_commit(NEWER_SHA, api.files(RELEASE_SHA), [RELEASE_SHA])
     api.commits[DEFAULT_SHA]["parents"] = [{"sha": NEWER_SHA}]
     api.set_file(DEFAULT_SHA, CALLER_PATH, caller_bytes(NEWER_SHA, "1.2.4"))
-    with pytest.raises(ValueError):
-        prepare(api)
-    assert not api.writes
+    assert_result(prepare(api), api, "created")
+    assert api.files(api.refs["heads/" + api.branch])[CALLER_PATH] == api.asset
+    assert api.files(DEFAULT_SHA)[CALLER_PATH] == caller_bytes(NEWER_SHA, "1.2.4")
 
 
-@pytest.mark.parametrize("installed", MALFORMED_CALLERS)
-def test_custom_or_unrecognized_installed_caller_is_never_overwritten(installed):
-    """Preserve customized installed workflows instead of silently replacing them."""
+@pytest.mark.parametrize("installed", (*MALFORMED_CALLERS, caller_bytes(OLDER_SHA)))
+def test_installed_caller_is_replaced_without_validating_its_contents(installed):
+    """Replace legacy, customized, or invalid callers without changing default-branch files."""
     api = GitHub()
     api.set_file(DEFAULT_SHA, CALLER_PATH, installed)
-    with pytest.raises(ValueError):
-        prepare(api)
-    assert not api.writes
-    assert api.files(DEFAULT_SHA)[CALLER_PATH] == installed
+    before = copy.deepcopy(api.files(DEFAULT_SHA))
+    assert_result(prepare(api), api, "created")
+    assert api.files(api.refs["heads/" + api.branch]) == {
+        **before, "VERSION": b"1.2.4\n", CALLER_PATH: api.asset,
+    }
+    assert api.files(DEFAULT_SHA) == before
 
 
 @pytest.mark.parametrize("state,merged,expected", [
