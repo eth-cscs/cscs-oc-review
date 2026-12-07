@@ -78,8 +78,8 @@ Internal symlinks are allowed; broken, looping, or escaping links fail.
 ### Project instructions
 
 `instructions-path` selects one Markdown file.
-Omitting it or setting it to an empty string selects no review-specific file; `.github/cscs-review.md` is not discovered automatically.
-Write project-specific review rules in that file, not inside the YAML.
+Omitting it or setting it to an empty string selects no review-specific file.
+Write project-specific review rules in that file.
 Instructions can refer to supplied paths such as `/references/schemas`.
 
 General repository guidance uses the first existing file in this order: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`.
